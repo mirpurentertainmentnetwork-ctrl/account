@@ -1,0 +1,219 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'firstName',
+          'lastName',
+          'displayName',
+          'original_gmail',
+          'domain_email',
+          'emailForwardingEnabled',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'firstName',
+          'lastName',
+          'displayName',
+          'original_gmail',
+          'domain_email',
+          'birthday',
+          'gender',
+          'phoneNumber',
+          'photoURL',
+          'emailForwardingEnabled',
+          'recoveryEmail',
+          'preferredCurrency',
+          'twoFactorPhoneEnabled',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 160
+        && data.original_gmail is string && data.original_gmail.size() >= 3 && data.original_gmail.size() <= 254
+        && data.original_gmail.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.domain_email is string && data.domain_email.size() >= 15 && data.domain_email.size() <= 254
+        && data.domain_email.matches('^[a-z0-9._-]+@socializor\\.xyz$')
+        && (!('birthday' in data) || (data.birthday is string && data.birthday.size() <= 32))
+        && (!('gender' in data) || (data.gender is string && data.gender.size() <= 40))
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && data.emailForwardingEnabled is bool
+        && (!('recoveryEmail' in data) || (data.recoveryEmail is string && data.recoveryEmail.size() <= 254))
+        && (!('preferredCurrency' in data) || (data.preferredCurrency is string && data.preferredCurrency.size() <= 10))
+        && (!('twoFactorPhoneEnabled' in data) || (data.twoFactorPhoneEnabled is bool))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPasskey(data, userId) {
+      return data.keys().hasAll(['uid', 'credentialId', 'publicKeySpki', 'algorithm', 'deviceName', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'credentialId', 'publicKeySpki', 'algorithm', 'deviceName', 'createdAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.credentialId is string && data.credentialId.size() >= 8 && data.credentialId.size() <= 512
+        && data.publicKeySpki is string && data.publicKeySpki.size() >= 16 && data.publicKeySpki.size() <= 2048
+        && data.algorithm is number
+        && data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDevice(data, userId) {
+      return data.keys().hasAll(['uid', 'deviceId', 'name', 'gattConnected', 'pairedAt'])
+        && data.keys().hasOnly(['uid', 'deviceId', 'name', 'gattConnected', 'pairedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.gattConnected is bool
+        && data.pairedAt is timestamp;
+    }
+
+    function isValidLinkedApp(data, userId, appId) {
+      return data.keys().hasAll(['uid', 'appId', 'appName', 'appUrl', 'lastAuthorizedAt', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'appId', 'appName', 'appUrl', 'lastAuthorizedAt', 'createdAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.appId is string && data.appId == appId && data.appId.size() >= 1 && data.appId.size() <= 64
+        && data.appId.matches('^[a-z0-9_-]+$')
+        && data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80
+        && data.appUrl is string && data.appUrl.size() >= 8 && data.appUrl.size() <= 256
+        && data.lastAuthorizedAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContact(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'relationship', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'relationship', 'createdAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.relationship is string && data.relationship.size() >= 1 && data.relationship.size() <= 60
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().original_gmail == existing().original_gmail
+        && incoming().domain_email == existing().domain_email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update personal profile info
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'firstName', 'lastName', 'displayName', 'birthday', 'gender', 'phoneNumber', 'photoURL', 'updatedAt'
+          ])
+          ||
+          // Action: Update security & privacy preferences
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'emailForwardingEnabled', 'recoveryEmail', 'twoFactorPhoneEnabled', 'updatedAt'
+          ])
+          ||
+          // Action: Update billing currency preference
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'preferredCurrency', 'updatedAt'
+          ])
+        );
+      allow delete: if false;
+
+      match /passkeys/{passkeyId} {
+        allow get: if isValidId(userId) && isValidId(passkeyId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(passkeyId)
+          && isOwner(userId)
+          && isValidPasskey(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(passkeyId) && isOwner(userId);
+      }
+
+      match /devices/{deviceId} {
+        allow get: if isValidId(userId) && isValidId(deviceId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(deviceId)
+          && isOwner(userId)
+          && isValidDevice(incoming(), userId)
+          && incoming().pairedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(deviceId)
+          && isOwner(userId)
+          && isValidDevice(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().deviceId == existing().deviceId
+          && incoming().pairedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'gattConnected', 'pairedAt']);
+        allow delete: if isValidId(userId) && isValidId(deviceId) && isOwner(userId);
+      }
+
+      match /linked_apps/{appId} {
+        allow get: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(appId)
+          && isOwner(userId)
+          && isValidLinkedApp(incoming(), userId, appId)
+          && incoming().createdAt == request.time
+          && incoming().lastAuthorizedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(appId)
+          && isOwner(userId)
+          && isValidLinkedApp(incoming(), userId, appId)
+          && incoming().uid == existing().uid
+          && incoming().appId == existing().appId
+          && incoming().createdAt == existing().createdAt
+          && incoming().lastAuthorizedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['lastAuthorizedAt', 'appName', 'appUrl']);
+        allow delete: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+      }
+
+      match /contacts/{contactId} {
+        allow get: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(contactId)
+          && isOwner(userId)
+          && isValidContact(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
+      }
+    }
+  }
+}

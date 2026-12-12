@@ -1,0 +1,255 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Core Socializor Account identity mapping original Gmail to @socializor.xyz domain email.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID"
+        },
+        "firstName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "lastName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "original_gmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "domain_email": {
+          "type": "string",
+          "minLength": 15,
+          "maxLength": 254,
+          "pattern": "^[a-z0-9._-]+@socializor\\.xyz$"
+        },
+        "birthday": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "gender": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "emailForwardingEnabled": {
+          "type": "boolean"
+        },
+        "recoveryEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "preferredCurrency": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "twoFactorPhoneEnabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "firstName",
+        "lastName",
+        "displayName",
+        "original_gmail",
+        "domain_email",
+        "emailForwardingEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PasskeyCredential": {
+      "title": "PasskeyCredential",
+      "description": "WebAuthn passkey public key credential registered by the user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "credentialId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 512
+        },
+        "publicKeySpki": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 2048
+        },
+        "algorithm": {
+          "type": "number"
+        },
+        "deviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "credentialId", "publicKeySpki", "algorithm", "deviceName", "createdAt"]
+    },
+    "TrustedBluetoothDevice": {
+      "title": "TrustedBluetoothDevice",
+      "description": "Bluetooth device paired via Web Bluetooth API.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "gattConnected": {
+          "type": "boolean"
+        },
+        "pairedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "deviceId", "name", "gattConnected", "pairedAt"]
+    },
+    "LinkedEcosystemApp": {
+      "title": "LinkedEcosystemApp",
+      "description": "Authorized Socializor ecosystem platform SSO connection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "appId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_-]+$"
+        },
+        "appName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "appUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 256
+        },
+        "lastAuthorizedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "appId", "appName", "appUrl", "lastAuthorizedAt", "createdAt"]
+    },
+    "SharedContact": {
+      "title": "SharedContact",
+      "description": "Trusted contact or family sharing member saved by the account owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "relationship": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "relationship", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user identity profile and @socializor.xyz domain email mapping"
+    },
+    "/users/{userId}/passkeys/{passkeyId}": {
+      "schema": { "$ref": "#/entities/PasskeyCredential" },
+      "description": "WebAuthn passkey credentials owned by user"
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/TrustedBluetoothDevice" },
+      "description": "Trusted Web Bluetooth devices paired by user"
+    },
+    "/users/{userId}/linked_apps/{appId}": {
+      "schema": { "$ref": "#/entities/LinkedEcosystemApp" },
+      "description": "Connected Socializor SSO ecosystem platforms"
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/SharedContact" },
+      "description": "People and sharing contacts owned by user"
+    }
+  }
+}

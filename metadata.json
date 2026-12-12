@@ -1,0 +1,6 @@
+{
+  "name": "Socializor Account",
+  "description": "Central SSO, identity management, and @socializor.xyz domain email portal for account.socializor.xyz.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
