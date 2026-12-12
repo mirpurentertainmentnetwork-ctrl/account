@@ -27,7 +27,7 @@ import { resolveLoginEmail } from '../lib/domain';
 import { authenticateWithPasskey, isWebAuthnSupported } from '../lib/webauthn';
 
 interface LoginViewProps {
-  onSwitchToSignup: () => void;
+  onSwitchToSignup: (preVerifiedPhone?: string) => void;
 }
 
 type LoginMethod = 'password' | 'phone' | 'passkey' | 'qr' | 'bluetooth';
@@ -44,6 +44,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSwitchToSignup }) => {
   const [password, setPassword] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
   const [otpInput, setOtpInput] = useState('');
+  const [phoneChannel, setPhoneChannel] = useState<'whatsapp' | 'sms'>('whatsapp');
+  const [whatsappOtpSent, setWhatsappOtpSent] = useState(false);
+  const [verifiedWhatsappPhone, setVerifiedWhatsappPhone] = useState<string | null>(null);
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
 
   const [loading, setLoading] = useState(false);
@@ -207,6 +210,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSwitchToSignup }) => {
     }
     setLoading(true);
     try {
+      auth.useDeviceLanguage();
       if (recaptchaRef.current) {
         try {
           recaptchaRef.current.clear();
@@ -225,7 +229,14 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSwitchToSignup }) => {
       setConfirmationResult(res);
       setInfoMsg(`Verification code sent to ${cleanPhone}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send SMS OTP.');
+      const msg = err instanceof Error ? err.message : 'Failed to send SMS OTP.';
+      if (msg.toLowerCase().includes('region')) {
+        setError(
+          `${msg} — Enable your country/region under Firebase Console -> Authentication -> Settings -> SMS region policy.`
+        );
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
@@ -243,6 +254,69 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSwitchToSignup }) => {
       await confirmationResult.confirm(otpInput.trim());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'OTP verification failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendWhatsAppOtp = async () => {
+    setError(null);
+    setInfoMsg(null);
+    const cleanPhone = phoneInput.trim();
+    if (!/^\+[1-9]\d{6,14}$/.test(cleanPhone)) {
+      setError('Enter a valid E.164 phone number (e.g. +8801643421957).');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/whatsapp/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: cleanPhone }),
+      });
+      const data = (await res.json()) as { sent?: boolean; messageId?: string; error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to send WhatsApp OTP.');
+      }
+      setWhatsappOtpSent(true);
+      setInfoMsg(
+        `WhatsApp OTP sent to ${cleanPhone} via Meta Cloud API${data.messageId ? ` (Message ID: ${data.messageId})` : ''}.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send WhatsApp OTP.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyWhatsAppOtp = async () => {
+    setError(null);
+    setInfoMsg(null);
+    if (!whatsappOtpSent) {
+      setError('Send a WhatsApp OTP first.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/whatsapp/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: phoneInput.trim(),
+          otp: otpInput.trim(),
+        }),
+      });
+      const data = (await res.json()) as { verified?: boolean; phone?: string; error?: string };
+      if (!res.ok || !data.verified) {
+        throw new Error(data.error || 'WhatsApp OTP verification failed.');
+      }
+      const verifiedNum = data.phone || phoneInput.trim();
+      setVerifiedWhatsappPhone(verifiedNum);
+      setInfoMsg(
+        `WhatsApp number ${verifiedNum} is verified! Continue with your Email & Password (or Google) to sign in, or create a new account using this verified number.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'WhatsApp OTP verification failed.');
     } finally {
       setLoading(false);
     }
@@ -515,9 +589,40 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSwitchToSignup }) => {
         </form>
       )}
 
-      {/* c) Phone + OTP */}
+      {/* c) Phone + OTP (WhatsApp Cloud API or Firebase SMS) */}
       {method === 'phone' && (
         <div className="space-y-4">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onClick={() => {
+                setPhoneChannel('whatsapp');
+                setError(null);
+              }}
+              className={`flex-1 py-2 px-3 text-xs font-medium rounded-md transition-colors ${
+                phoneChannel === 'whatsapp'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              WhatsApp OTP (Meta Cloud API)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPhoneChannel('sms');
+                setError(null);
+              }}
+              className={`flex-1 py-2 px-3 text-xs font-medium rounded-md transition-colors ${
+                phoneChannel === 'sms'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Firebase SMS OTP
+            </button>
+          </div>
+
           <div>
             <label htmlFor="login-phone" className="block text-sm font-medium text-slate-700 mb-1.5">
               Phone number (E.164 format)
@@ -528,26 +633,32 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSwitchToSignup }) => {
                 type="tel"
                 value={phoneInput}
                 onChange={(e) => setPhoneInput(e.target.value)}
-                placeholder="+8801712345678"
+                placeholder="+8801643421957"
                 className="flex-1 px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
               <button
                 type="button"
-                onClick={handleSendPhoneOtp}
-                disabled={loading || Boolean(firebaseConfigError)}
+                onClick={phoneChannel === 'whatsapp' ? handleSendWhatsAppOtp : handleSendPhoneOtp}
+                disabled={loading || (phoneChannel === 'sms' && Boolean(firebaseConfigError))}
                 className="px-4 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0"
               >
-                Send OTP
+                {phoneChannel === 'whatsapp' ? 'Send WhatsApp OTP' : 'Send SMS OTP'}
               </button>
             </div>
+            <p className="text-xs text-slate-500 mt-1.5">
+              {phoneChannel === 'whatsapp'
+                ? 'Dynamic recipient: works with whichever 5 numbers are active in your Meta Test Recipient list.'
+                : 'Uses Firebase Phone Auth SMS (requires SMS region enabled in Firebase Console).'}
+            </p>
           </div>
 
-          <div id="login-recaptcha-container" className="min-h-[1px]" />
+          {phoneChannel === 'sms' && <div id="login-recaptcha-container" className="min-h-[1px]" />}
 
-          {confirmationResult && (
+          {((phoneChannel === 'whatsapp' && whatsappOtpSent) ||
+            (phoneChannel === 'sms' && confirmationResult)) && (
             <div className="space-y-3 pt-2 border-t border-slate-200">
               <label htmlFor="login-otp" className="block text-sm font-medium text-slate-700">
-                6-digit verification code
+                6-digit {phoneChannel === 'whatsapp' ? 'WhatsApp' : 'SMS'} verification code
               </label>
               <div className="flex gap-2">
                 <input
@@ -557,18 +668,40 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSwitchToSignup }) => {
                   maxLength={6}
                   value={otpInput}
                   onChange={(e) => setOtpInput(e.target.value)}
-                  placeholder="Enter SMS code"
+                  placeholder="Enter 6-digit code"
                   className="flex-1 px-3.5 py-2.5 text-sm font-mono tracking-widest bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
                 <button
                   type="button"
-                  onClick={handleVerifyPhoneOtp}
+                  onClick={phoneChannel === 'whatsapp' ? handleVerifyWhatsAppOtp : handleVerifyPhoneOtp}
                   disabled={loading}
                   className="px-4 py-2.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap shrink-0"
                 >
-                  Verify & Sign in
+                  {phoneChannel === 'whatsapp' ? 'Verify WhatsApp OTP' : 'Verify & Sign in'}
                 </button>
               </div>
+            </div>
+          )}
+
+          {phoneChannel === 'whatsapp' && verifiedWhatsappPhone && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setMethod('password');
+                  setError(null);
+                }}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+              >
+                Sign in with Email &amp; Password
+              </button>
+              <button
+                type="button"
+                onClick={() => onSwitchToSignup(verifiedWhatsappPhone)}
+                className="px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100"
+              >
+                Create Account with {verifiedWhatsappPhone}
+              </button>
             </div>
           )}
         </div>
@@ -677,7 +810,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSwitchToSignup }) => {
         <span className="text-slate-500">New to Socializor?</span>
         <button
           type="button"
-          onClick={onSwitchToSignup}
+          onClick={() => onSwitchToSignup()}
           className="font-semibold text-blue-600 hover:text-blue-700"
         >
           Create account

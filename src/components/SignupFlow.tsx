@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   EmailAuthProvider,
   RecaptchaVerifier,
+  createUserWithEmailAndPassword,
   linkWithCredential,
   sendEmailVerification,
   signInWithPhoneNumber,
@@ -15,6 +16,7 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
   Loader2,
@@ -24,6 +26,7 @@ import {
 } from 'lucide-react';
 import {
   OperationType,
+  activeFirebaseProjectId,
   auth,
   db,
   firebaseConfigError,
@@ -32,6 +35,7 @@ import {
 import { generateDomainEmail } from '../lib/domain';
 
 interface SignupFlowProps {
+  preVerifiedPhone?: string;
   onSwitchToLogin: () => void;
   onSignupComplete: () => void;
 }
@@ -45,6 +49,7 @@ const STEPS = [
 ];
 
 export const SignupFlow: React.FC<SignupFlowProps> = ({
+  preVerifiedPhone,
   onSwitchToLogin,
   onSignupComplete,
 }) => {
@@ -57,12 +62,19 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [birthday, setBirthday] = useState('');
   const [gender, setGender] = useState('Prefer not to say');
-  const [phoneNumber, setPhoneNumber] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState(preVerifiedPhone || '');
   const [otpCode, setOtpCode] = useState('');
 
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
   const [phoneVerifiedUid, setPhoneVerifiedUid] = useState<string | null>(null);
-  const [verifiedPhone, setVerifiedPhone] = useState<string>('');
+  const [whatsappVerifiedPhone, setWhatsappVerifiedPhone] = useState<string | null>(
+    preVerifiedPhone || null
+  );
+  const [otpChannel, setOtpChannel] = useState<'whatsapp' | 'sms'>('whatsapp');
+  const [whatsappOtpSent, setWhatsappOtpSent] = useState(false);
+  const [verifiedPhone, setVerifiedPhone] = useState<string>(preVerifiedPhone || '');
+  const [smsRegionBlocked, setSmsRegionBlocked] = useState(false);
+  const [emailVerificationFallback, setEmailVerificationFallback] = useState(false);
   const [sendingOtp, setSendingOtp] = useState(false);
   const [verifyingOtp, setVerifyingOtp] = useState(false);
   const [creatingAccount, setCreatingAccount] = useState(false);
@@ -115,8 +127,8 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
         return false;
       }
     } else if (step === 4) {
-      if (!phoneVerifiedUid) {
-        setError('Complete real Firebase Phone OTP verification before continuing.');
+      if (!phoneVerifiedUid && !whatsappVerifiedPhone && !emailVerificationFallback) {
+        setError('Complete WhatsApp OTP or Firebase Phone OTP verification before continuing.');
         return false;
       }
     }
@@ -149,7 +161,9 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
     }
 
     setSendingOtp(true);
+    setSmsRegionBlocked(false);
     try {
+      auth.useDeviceLanguage();
       if (recaptchaRef.current) {
         try {
           recaptchaRef.current.clear();
@@ -167,14 +181,23 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
       recaptchaRef.current = verifier;
       const result = await signInWithPhoneNumber(auth, cleanPhone, verifier);
       setConfirmationResult(result);
+      setEmailVerificationFallback(false);
       setInfoMsg(`Verification SMS sent to ${cleanPhone} via Firebase Phone Auth.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setError(
-        msg.includes('operation-not-allowed') || msg.includes('configuration-not-found')
-          ? `${msg} — Enable Phone authentication in Firebase Console -> Authentication -> Sign-in method.`
-          : msg
-      );
+      if (msg.toLowerCase().includes('region')) {
+        setSmsRegionBlocked(true);
+        setError(
+          `Firebase blocked SMS to this country/region (${msg}). Open Firebase Console -> Authentication -> Settings -> SMS region policy to allow your country code.`
+        );
+      } else if (msg.includes('operation-not-allowed') || msg.includes('configuration-not-found')) {
+        setSmsRegionBlocked(true);
+        setError(
+          `${msg} — Enable Phone authentication in Firebase Console -> Authentication -> Sign-in method.`
+        );
+      } else {
+        setError(msg);
+      }
     } finally {
       setSendingOtp(false);
     }
@@ -204,16 +227,78 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
     }
   };
 
+  const handleSendWhatsAppOtp = async () => {
+    setError(null);
+    setInfoMsg(null);
+    const cleanPhone = phoneNumber.trim();
+    if (!/^\+[1-9]\d{6,14}$/.test(cleanPhone)) {
+      setError('Enter phone number in E.164 international format (e.g. +8801643421957).');
+      return;
+    }
+    setSendingOtp(true);
+    try {
+      const res = await fetch('/api/whatsapp/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: cleanPhone }),
+      });
+      const data = (await res.json()) as { sent?: boolean; messageId?: string; error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to send WhatsApp OTP.');
+      }
+      setWhatsappOtpSent(true);
+      setEmailVerificationFallback(false);
+      setInfoMsg(
+        `WhatsApp OTP sent to ${cleanPhone} via Meta Cloud API${data.messageId ? ` (Message ID: ${data.messageId})` : ''}.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send WhatsApp OTP.');
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyWhatsAppOtp = async () => {
+    setError(null);
+    setInfoMsg(null);
+    if (!whatsappOtpSent) {
+      setError('Send a WhatsApp OTP first.');
+      return;
+    }
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setError('Enter the 6-digit OTP sent to your WhatsApp.');
+      return;
+    }
+    setVerifyingOtp(true);
+    try {
+      const res = await fetch('/api/whatsapp/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: phoneNumber.trim(),
+          otp: otpCode.trim(),
+        }),
+      });
+      const data = (await res.json()) as { verified?: boolean; phone?: string; error?: string };
+      if (!res.ok || !data.verified) {
+        throw new Error(data.error || 'Invalid WhatsApp OTP.');
+      }
+      const confirmedPhone = data.phone || phoneNumber.trim();
+      setWhatsappVerifiedPhone(confirmedPhone);
+      setVerifiedPhone(confirmedPhone);
+      setInfoMsg(`WhatsApp number ${confirmedPhone} verified.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'WhatsApp OTP verification failed.');
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
+
   const handleCreateAccount = async () => {
     setError(null);
     setInfoMsg(null);
     if (firebaseConfigError || !auth || !db) {
       setError('Firebase not configured, please add config');
-      return;
-    }
-    const currentUser = auth.currentUser;
-    if (!currentUser || !phoneVerifiedUid) {
-      setError('Phone verification session expired. Please return to Step 4 and verify your phone.');
       return;
     }
 
@@ -223,25 +308,37 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
 
     setCreatingAccount(true);
     try {
-      const emailCred = EmailAuthProvider.credential(emailTrim, password);
-      try {
-        await linkWithCredential(currentUser, emailCred);
-      } catch (linkErr) {
-        const msg = linkErr instanceof Error ? linkErr.message : String(linkErr);
-        if (!msg.includes('provider-already-linked')) {
-          throw linkErr;
+      let activeUser = auth.currentUser;
+
+      if (phoneVerifiedUid && activeUser) {
+        const emailCred = EmailAuthProvider.credential(emailTrim, password);
+        try {
+          await linkWithCredential(activeUser, emailCred);
+        } catch (linkErr) {
+          const msg = linkErr instanceof Error ? linkErr.message : String(linkErr);
+          if (!msg.includes('provider-already-linked')) {
+            throw linkErr;
+          }
         }
+      } else if (whatsappVerifiedPhone || emailVerificationFallback) {
+        const cred = await createUserWithEmailAndPassword(auth, emailTrim, password);
+        activeUser = cred.user;
+      } else {
+        setError('Phone verification session expired. Please return to Step 4 and verify your phone.');
+        setCreatingAccount(false);
+        return;
       }
 
-      await updateProfile(currentUser, { displayName });
-      sendEmailVerification(currentUser).catch(() => {
+      await updateProfile(activeUser, { displayName });
+      sendEmailVerification(activeUser).catch(() => {
         // Non-blocking verification email trigger
       });
 
-      const userPath = `users/${currentUser.uid}`;
+      const isPhoneVerified = Boolean(phoneVerifiedUid || whatsappVerifiedPhone);
+      const userPath = `users/${activeUser.uid}`;
       try {
-        await setDoc(doc(db, 'users', currentUser.uid), {
-          uid: currentUser.uid,
+        await setDoc(doc(db, 'users', activeUser.uid), {
+          uid: activeUser.uid,
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           displayName,
@@ -249,12 +346,14 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
           domain_email: domainEmail,
           birthday,
           gender,
-          phoneNumber: verifiedPhone || phoneNumber.trim(),
-          photoURL: currentUser.photoURL || '',
+          phoneNumber: isPhoneVerified
+            ? verifiedPhone || whatsappVerifiedPhone || phoneNumber.trim()
+            : phoneNumber.trim(),
+          photoURL: activeUser.photoURL || '',
           emailForwardingEnabled: true,
           recoveryEmail: emailTrim,
           preferredCurrency: 'USD',
-          twoFactorPhoneEnabled: true,
+          twoFactorPhoneEnabled: isPhoneVerified,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -466,9 +565,40 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
         </div>
       )}
 
-      {/* Step 4: Real Firebase Phone OTP */}
+      {/* Step 4: WhatsApp Cloud API OTP or Firebase SMS OTP */}
       {step === 4 && (
         <div className="space-y-4">
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onClick={() => {
+                setOtpChannel('whatsapp');
+                setError(null);
+              }}
+              className={`flex-1 py-2 px-3 text-xs font-medium rounded-md transition-colors ${
+                otpChannel === 'whatsapp'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              WhatsApp OTP (Meta Cloud API)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOtpChannel('sms');
+                setError(null);
+              }}
+              className={`flex-1 py-2 px-3 text-xs font-medium rounded-md transition-colors ${
+                otpChannel === 'sms'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Firebase SMS OTP
+            </button>
+          </div>
+
           <div>
             <label htmlFor="signup-phone" className="block text-sm font-medium text-slate-700 mb-1.5">
               Phone number (with country code)
@@ -481,32 +611,41 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
                   type="tel"
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
-                  disabled={Boolean(phoneVerifiedUid)}
-                  placeholder="+8801712345678"
+                  disabled={Boolean(phoneVerifiedUid || whatsappVerifiedPhone)}
+                  placeholder="+8801643421957"
                   className="w-full pl-9 pr-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-50"
                 />
               </div>
               <button
                 type="button"
-                onClick={handleSendOtp}
-                disabled={sendingOtp || Boolean(phoneVerifiedUid)}
+                onClick={otpChannel === 'whatsapp' ? handleSendWhatsAppOtp : handleSendOtp}
+                disabled={sendingOtp || Boolean(phoneVerifiedUid || whatsappVerifiedPhone)}
                 className="px-4 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap shrink-0 inline-flex items-center gap-2"
               >
                 {sendingOtp && <Loader2 className="w-4 h-4 animate-spin" />}
-                {confirmationResult ? 'Resend OTP' : 'Send OTP'}
+                {otpChannel === 'whatsapp'
+                  ? whatsappOtpSent
+                    ? 'Resend WhatsApp'
+                    : 'Send WhatsApp OTP'
+                  : confirmationResult
+                    ? 'Resend OTP'
+                    : 'Send SMS OTP'}
               </button>
             </div>
             <p className="text-xs text-slate-500 mt-1.5">
-              Uses real Firebase Phone Authentication SMS verification. Complete the reCAPTCHA below when prompted.
+              {otpChannel === 'whatsapp'
+                ? 'Sends "Your OTP is {OTP}" dynamically to any number in your Meta Dashboard Test Recipient list.'
+                : 'Uses real Firebase Phone Authentication SMS verification. Complete the reCAPTCHA below when prompted.'}
             </p>
           </div>
 
-          <div id="signup-recaptcha-container" className="min-h-[1px]" />
+          {otpChannel === 'sms' && <div id="signup-recaptcha-container" className="min-h-[1px]" />}
 
-          {confirmationResult && !phoneVerifiedUid && (
+          {((otpChannel === 'whatsapp' && whatsappOtpSent && !whatsappVerifiedPhone) ||
+            (otpChannel === 'sms' && confirmationResult && !phoneVerifiedUid)) && (
             <div className="pt-2 border-t border-slate-200 space-y-3">
               <label htmlFor="signup-otp" className="block text-sm font-medium text-slate-700">
-                Enter 6-digit SMS verification code
+                Enter 6-digit {otpChannel === 'whatsapp' ? 'WhatsApp' : 'SMS'} verification code
               </label>
               <div className="flex gap-2">
                 <input
@@ -521,7 +660,7 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
                 />
                 <button
                   type="button"
-                  onClick={handleVerifyOtp}
+                  onClick={otpChannel === 'whatsapp' ? handleVerifyWhatsAppOtp : handleVerifyOtp}
                   disabled={verifyingOtp}
                   className="px-4 py-2.5 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap shrink-0 inline-flex items-center gap-2"
                 >
@@ -532,12 +671,48 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
             </div>
           )}
 
-          {phoneVerifiedUid && (
+          {(phoneVerifiedUid || whatsappVerifiedPhone) && (
             <div className="flex items-center gap-2.5 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-3">
               <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>
-                Verified phone: <strong className="font-mono">{verifiedPhone}</strong>
+                Verified phone ({whatsappVerifiedPhone ? 'WhatsApp' : 'Firebase SMS'}):{' '}
+                <strong className="font-mono">{verifiedPhone || whatsappVerifiedPhone}</strong>
               </span>
+            </div>
+          )}
+
+          {smsRegionBlocked && !phoneVerifiedUid && !whatsappVerifiedPhone && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3 text-xs text-amber-900">
+              <p className="font-semibold text-sm">Enable SMS Region in Firebase Console</p>
+              <p>
+                Firebase blocks SMS delivery to regions not allowlisted in your project&apos;s{' '}
+                <strong>SMS region policy</strong> (or switch to{' '}
+                <strong>WhatsApp OTP (Meta Cloud API)</strong> above).
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                {activeFirebaseProjectId && (
+                  <a
+                    href={`https://console.firebase.google.com/project/${activeFirebaseProjectId}/authentication/settings`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 text-xs font-semibold text-amber-950 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 inline-flex items-center gap-1.5"
+                  >
+                    Open Firebase SMS Region Policy
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmailVerificationFallback(true);
+                    setError(null);
+                    setStep(5);
+                  }}
+                  className="px-3 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+                >
+                  Continue with Email Verification Instead (Phone Unverified)
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -568,11 +743,17 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({
               </span>
             </div>
             <div className="flex justify-between gap-4 px-4 py-3">
-              <span className="text-slate-500">Verified phone</span>
-              <span className="font-mono text-emerald-700 inline-flex items-center gap-1.5">
-                <Check className="w-3.5 h-3.5" />
-                {verifiedPhone}
-              </span>
+              <span className="text-slate-500">Phone status</span>
+              {phoneVerifiedUid || whatsappVerifiedPhone ? (
+                <span className="font-mono text-emerald-700 inline-flex items-center gap-1.5">
+                  <Check className="w-3.5 h-3.5" />
+                  {verifiedPhone || whatsappVerifiedPhone} (Verified)
+                </span>
+              ) : (
+                <span className="font-mono text-amber-700">
+                  {phoneNumber.trim() || 'Not provided'} (Unverified · Email verification link will be sent)
+                </span>
+              )}
             </div>
           </div>
 

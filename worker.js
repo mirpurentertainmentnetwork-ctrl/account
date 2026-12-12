@@ -128,8 +128,29 @@ async function lookupForwardTarget(domainEmail, env) {
 }
 
 export default {
+  async fetch(request, env) {
+    const hasConfig = Boolean(
+      env.FIREBASE_PROJECT_ID && env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY
+    );
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        service: 'Socializor Email Routing Worker',
+        domain: 'socializor.xyz',
+        secretsConfigured: hasConfig,
+        note: 'Email routing triggers on incoming mail to *@socializor.xyz via Email Routing rules.',
+      }),
+      {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }
+    );
+  },
+
   async email(message, env) {
-    const recipient = (message.to || '').toLowerCase().trim();
+    const rawTo = (message.to || '').trim();
+    const angleMatch = rawTo.match(/<([^>]+)>/);
+    const recipient = (angleMatch ? angleMatch[1] : rawTo).toLowerCase().trim();
 
     if (!recipient.endsWith('@socializor.xyz')) {
       message.setReject('Invalid destination domain.');

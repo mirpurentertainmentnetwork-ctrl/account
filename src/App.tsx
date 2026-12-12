@@ -26,6 +26,7 @@ export function AppContent() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [publicView, setPublicView] = useState<PublicView>('login');
+  const [preVerifiedPhone, setPreVerifiedPhone] = useState<string | undefined>(undefined);
   const [connectionWarning, setConnectionWarning] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
 
@@ -334,12 +335,22 @@ export function AppContent() {
 
       <main className="flex-1 flex items-center justify-center p-6 sm:p-10">
         {publicView === 'login' && (
-          <LoginView onSwitchToSignup={() => setPublicView('signup')} />
+          <LoginView
+            onSwitchToSignup={(verifiedPhone) => {
+              setPreVerifiedPhone(verifiedPhone);
+              setPublicView('signup');
+            }}
+          />
         )}
         {publicView === 'signup' && (
           <SignupFlow
-            onSwitchToLogin={() => setPublicView('login')}
+            preVerifiedPhone={preVerifiedPhone}
+            onSwitchToLogin={() => {
+              setPreVerifiedPhone(undefined);
+              setPublicView('login');
+            }}
             onSignupComplete={() => {
+              setPreVerifiedPhone(undefined);
               if (firebaseUser) {
                 loadOrBootstrapProfile(firebaseUser);
               }

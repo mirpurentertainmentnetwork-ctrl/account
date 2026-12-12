@@ -5,6 +5,11 @@ import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  isWhatsAppConfigured,
+  sendWhatsAppOTP,
+  verifyWhatsAppOTP,
+} from './otp-automation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 3000;
@@ -218,7 +223,41 @@ async function startServer() {
       firebaseConfigured: Boolean(cfg),
       projectId: cfg?.projectId ?? null,
       customTokenEnabled: Boolean(getServiceAccount()),
+      whatsappConfigured: isWhatsAppConfigured(),
     });
+  });
+
+  app.post('/api/whatsapp/send-otp', async (req, res) => {
+    try {
+      const phoneNumber = typeof req.body?.phoneNumber === 'string' ? req.body.phoneNumber : '';
+      const result = await sendWhatsAppOTP(phoneNumber);
+      res.json(result);
+    } catch (err) {
+      const status =
+        typeof (err as { statusCode?: number })?.statusCode === 'number'
+          ? (err as { statusCode: number }).statusCode
+          : 500;
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'Failed to send WhatsApp OTP.',
+      });
+    }
+  });
+
+  app.post('/api/whatsapp/verify-otp', (req, res) => {
+    try {
+      const phoneNumber = typeof req.body?.phoneNumber === 'string' ? req.body.phoneNumber : '';
+      const otp = typeof req.body?.otp === 'string' ? req.body.otp : '';
+      const result = verifyWhatsAppOTP(phoneNumber, otp);
+      res.json(result);
+    } catch (err) {
+      const status =
+        typeof (err as { statusCode?: number })?.statusCode === 'number'
+          ? (err as { statusCode: number }).statusCode
+          : 400;
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'WhatsApp OTP verification failed.',
+      });
+    }
   });
 
   app.post('/api/sso/verify', async (req, res) => {
