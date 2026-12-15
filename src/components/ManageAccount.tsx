@@ -58,7 +58,6 @@ import type {
   SharedContactRecord,
   UserProfile,
 } from '../types/account';
-import { DnsSetupPage } from './DnsSetupPage';
 import { EcosystemPanel } from './EcosystemPanel';
 import { QrApproveModal } from './QrApproveModal';
 
@@ -76,7 +75,6 @@ const NAV_ITEMS: { id: AccountSection; label: string; icon: React.ReactNode }[] 
   { id: 'wallet', label: 'Wallet & Subscriptions', icon: <CreditCard className="w-4 h-4" /> },
   { id: 'apps', label: 'Linked Apps', icon: <Layers className="w-4 h-4" /> },
   { id: 'people', label: 'People & Sharing', icon: <Users className="w-4 h-4" /> },
-  { id: 'dns', label: 'DNS & Email Routing', icon: <Globe className="w-4 h-4" /> },
 ];
 
 export const ManageAccount: React.FC<ManageAccountProps> = ({
