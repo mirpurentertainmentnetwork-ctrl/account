@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, updateProfile, type User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { AlertCircle, Globe, Loader2, Shield } from 'lucide-react';
+import { AlertCircle, Loader2, Shield } from 'lucide-react';
 import {
   OperationType,
   auth,
@@ -18,7 +18,7 @@ import { SignupFlow } from './components/SignupFlow';
 import { ManageAccount } from './components/ManageAccount';
 import { DnsSetupPage } from './components/DnsSetupPage';
 
-type PublicView = 'login' | 'signup' | 'dns';
+type PublicView = 'login' | 'signup';
 
 export function AppContent() {
   const [authReady, setAuthReady] = useState(false);
@@ -303,16 +303,6 @@ export function AppContent() {
           >
             Create Account
           </button>
-          <button
-            type="button"
-            onClick={() => setPublicView('dns')}
-            className={`hover:text-slate-900 whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-              publicView === 'dns' ? 'text-blue-600' : ''
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            DNS &amp; Cloudflare Setup
-          </button>
         </nav>
 
         <button
@@ -356,11 +346,6 @@ export function AppContent() {
               }
             }}
           />
-        )}
-        {publicView === 'dns' && (
-          <div className="w-full max-w-4xl">
-            <DnsSetupPage />
-          </div>
         )}
       </main>
     </div>
