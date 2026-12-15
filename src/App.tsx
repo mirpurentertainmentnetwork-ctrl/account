@@ -16,7 +16,6 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginView } from './components/LoginView';
 import { SignupFlow } from './components/SignupFlow';
 import { ManageAccount } from './components/ManageAccount';
-import { DnsSetupPage } from './components/DnsSetupPage';
 
 type PublicView = 'login' | 'signup';
 
