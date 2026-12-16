@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
+import { createUserWithEmailAndPassword, updateProfile, deleteUser } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, firebaseConfigError } from '../lib/firebase';
 import { SOCIALIZOR_DOMAIN } from '../lib/domain';
@@ -53,15 +53,36 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
 
     const email = `${cleanUser}@${SOCIALIZOR_DOMAIN}`;
     setLoading(true);
+
+    let createdUser: import('firebase/auth').User | null = null;
+
     try {
-      // Create Firebase user with the domain email itself
+      // 1. Create Firebase user first
       const cred = await createUserWithEmailAndPassword(auth, email, password);
+      createdUser = cred.user;
       await updateProfile(cred.user, { displayName: name.trim() });
 
+      // 2. Create Cloudflare routing rule. If this fails, roll back Firebase.
+      const provisionRes = await fetch('/api/mail/provision', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uid: cred.user.uid, username: cleanUser, displayName: name.trim() }),
+      });
+
+      if (!provisionRes.ok) {
+        const detail = await provisionRes.text();
+        // Roll back: delete the Firebase user so no half-account exists
+        await deleteUser(cred.user);
+        createdUser = null;
+        setError(`Could not create mail routing. ${detail.slice(0, 120)}. Please try again.`);
+        return;
+      }
+
+      // 3. Both succeeded — save profile
       const profile: UserProfile = {
         uid: cred.user.uid,
         displayName: name.trim(),
-        original_gmail: '', // no longer required
+        original_gmail: '',
         domain_email: email,
         emailForwardingEnabled: true,
         createdAt: serverTimestamp() as any,
@@ -69,23 +90,16 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
       };
       await setDoc(doc(db, 'users', cred.user.uid), profile);
 
-      // Ask backend to create Cloudflare routing rule + mailbox
-      try {
-        await fetch('/api/mail/provision', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ uid: cred.user.uid, username: cleanUser, displayName: name.trim() }),
-        });
-      } catch {
-        // Non-blocking; routing can be retried
-      }
-
       const saved = JSON.parse(localStorage.getItem('socializor_saved_accounts_v1') || '[]');
       saved.unshift({ email, displayName: name.trim(), lastUsed: Date.now() });
       localStorage.setItem('socializor_saved_accounts_v1', JSON.stringify(saved.slice(0, 8)));
 
       onSignupComplete?.();
     } catch (err) {
+      // If we created a Firebase user but something else failed, try to clean up
+      if (createdUser) {
+        try { await deleteUser(createdUser); } catch { /* best effort */ }
+      }
       const msg = err instanceof Error ? err.message : 'Signup failed';
       if (msg.includes('auth/email-already-in-use')) {
         setError('This username is already taken');
