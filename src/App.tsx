@@ -55,7 +55,27 @@ export function AppContent() {
     try {
       const snap = await getDoc(doc(db, 'users', user.uid));
       if (snap.exists()) {
-        setProfile(snap.data() as UserProfile);
+        const data = snap.data() as any;
+        // Normalize both old and new document shapes into UserProfile
+        const normalized: UserProfile = {
+          uid: data.uid || user.uid,
+          firstName: data.firstName || data.name?.split(' ')[0] || 'User',
+          lastName: data.lastName || data.name?.split(' ').slice(1).join(' ') || '',
+          displayName: data.displayName || data.name || user.displayName || 'User',
+          original_gmail: data.original_gmail || data.email || user.email || '',
+          domain_email: data.domain_email || user.email || '',
+          birthday: data.birthday || '',
+          gender: data.gender || 'Prefer not to say',
+          phoneNumber: data.phoneNumber || '',
+          photoURL: data.photoURL || user.photoURL || '',
+          emailForwardingEnabled: data.emailForwardingEnabled !== false,
+          recoveryEmail: data.recoveryEmail || data.email || user.email || '',
+          preferredCurrency: data.preferredCurrency || 'USD',
+          twoFactorPhoneEnabled: data.twoFactorPhoneEnabled || false,
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        };
+        setProfile(normalized);
         setNeedsProfileCompletion(false);
         return;
       }
