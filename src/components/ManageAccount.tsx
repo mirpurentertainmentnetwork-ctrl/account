@@ -59,6 +59,7 @@ import type {
   UserProfile,
 } from '../types/account';
 import { EcosystemPanel } from './EcosystemPanel';
+import { ServicesStatus } from './ServicesStatus';
 import { QrApproveModal } from './QrApproveModal';
 
 interface ManageAccountProps {
