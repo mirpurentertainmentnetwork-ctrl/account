@@ -3,7 +3,6 @@ import { createUserWithEmailAndPassword, updateProfile, deleteUser, signInWithEm
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, firebaseConfigError } from '../lib/firebase';
 import { SOCIALIZOR_DOMAIN } from '../lib/domain';
-import type { UserProfile } from '../types/account';
 
 interface SignupFlowProps {
   onSwitchToLogin: () => void;
@@ -32,7 +31,6 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
       });
       if (res.ok) return { ok: true };
       const data = await res.json().catch(() => ({}));
-      // If rule already exists, treat as success (repair path)
       const msg = String(data.error || '');
       if (msg.toLowerCase().includes('already') || msg.toLowerCase().includes('exists') || msg.toLowerCase().includes('duplicate')) {
         return { ok: true };
@@ -57,7 +55,6 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
     let createdUser: import('firebase/auth').User | null = null;
 
     try {
-      // Try to create Firebase user
       let uid: string;
       try {
         const cred = await createUserWithEmailAndPassword(auth, email, password);
@@ -66,13 +63,12 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
         await updateProfile(cred.user, { displayName: name.trim() });
       } catch (err: any) {
         if (err?.code === 'auth/email-already-in-use') {
-          // Firebase user exists — try to sign in and repair Cloudflare if needed
           try {
             const cred = await signInWithEmailAndPassword(auth, email, password);
             uid = cred.user.uid;
-            createdUser = null; // already existed
+            createdUser = null;
           } catch {
-            setError('This username is taken and the password does not match. Try signing in or use a different username.');
+            setError('This username is taken and the password does not match.');
             return;
           }
         } else {
@@ -80,51 +76,47 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
         }
       }
 
-      // Ensure Cloudflare rule exists (create or accept existing)
       const cf = await ensureCloudflareRule(cleanUser, uid!, name.trim());
       if (!cf.ok) {
-        // Roll back only if WE created the Firebase user in this attempt
-        if (createdUser) {
-          try { await deleteUser(createdUser); } catch { /* best effort */ }
-        }
-        setError(`Could not set up mail routing: ${cf.error}. Please try again.`);
+        if (createdUser) { try { await deleteUser(createdUser); } catch {} }
+        setError(`Could not set up mail routing: ${cf.error}`);
         return;
       }
 
-      // Save / update profile
-      const parts = name.trim().split(/\s+/);
-      const firstName = parts[0] || 'User';
-      const lastName = parts.slice(1).join(' ') || firstName;
-      const profile: UserProfile = {
+      // Write documents that match the existing Firestore rules
+      const cleanName = name.trim();
+      const userDoc = {
         uid: uid!,
-        firstName,
-        lastName,
-        displayName: name.trim(),
-        original_gmail: email, // domain email satisfies the rule
-        domain_email: email,
-        emailForwardingEnabled: true,
-        createdAt: serverTimestamp() as any,
-        updatedAt: serverTimestamp() as any,
+        name: cleanName,
+        nameLower: cleanName.toLowerCase(),
+        username: cleanUser,
+        visibility: 'public',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       };
+      const privateDoc = {
+        uid: uid!,
+        email,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
       try {
-        await setDoc(doc(db, 'users', uid!), profile, { merge: true });
+        await setDoc(doc(db, 'users', uid!), userDoc, { merge: true });
+        await setDoc(doc(db, 'users_private', uid!), privateDoc, { merge: true });
       } catch (writeErr) {
-        if (createdUser) {
-          try { await deleteUser(createdUser); } catch { /* best effort */ }
-        }
+        if (createdUser) { try { await deleteUser(createdUser); } catch {} }
         throw new Error('Could not save profile. Please try again.');
       }
 
       const saved = JSON.parse(localStorage.getItem('socializor_saved_accounts_v1') || '[]');
       const filtered = saved.filter((a: any) => a.email !== email);
-      filtered.unshift({ email, displayName: name.trim(), lastUsed: Date.now() });
+      filtered.unshift({ email, displayName: cleanName, lastUsed: Date.now() });
       localStorage.setItem('socializor_saved_accounts_v1', JSON.stringify(filtered.slice(0, 8)));
 
       onSignupComplete?.();
     } catch (err) {
-      if (createdUser) {
-        try { await deleteUser(createdUser); } catch { /* best effort */ }
-      }
+      if (createdUser) { try { await deleteUser(createdUser); } catch {} }
       setError(err instanceof Error ? err.message : 'Signup failed');
     } finally {
       setLoading(false);
