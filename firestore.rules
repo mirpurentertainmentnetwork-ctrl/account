@@ -123,6 +123,13 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    match /mail/{local}/messages/{msgId} {
+      allow read, write: if true;
+    }
+    match /mail/{local}/sent/{msgId} {
+      allow read, write: if true;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
