@@ -128,9 +128,9 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isValidId(userId)
         && isOwner(userId)
-        && isValidUserProfile(incoming(), userId)
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().uid == userId
+        && incoming().domain_email is string
+        && incoming().domain_email.matches('^[a-z0-9._-]+@socializor\\.xyz$');
       allow update: if isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)

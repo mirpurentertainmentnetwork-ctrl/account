@@ -106,7 +106,14 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
         createdAt: serverTimestamp() as any,
         updatedAt: serverTimestamp() as any,
       };
-      await setDoc(doc(db, 'users', uid!), profile, { merge: true });
+      try {
+        await setDoc(doc(db, 'users', uid!), profile, { merge: true });
+      } catch (writeErr) {
+        if (createdUser) {
+          try { await deleteUser(createdUser); } catch { /* best effort */ }
+        }
+        throw new Error('Could not save profile. Please try again.');
+      }
 
       const saved = JSON.parse(localStorage.getItem('socializor_saved_accounts_v1') || '[]');
       const filtered = saved.filter((a: any) => a.email !== email);
