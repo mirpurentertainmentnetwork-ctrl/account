@@ -491,6 +491,50 @@ async function startServer() {
     });
   });
 
+  // Dynamic mail provisioning: creates Cloudflare routing rule for {username}@socializor.xyz
+  app.post('/api/mail/provision', async (req, res) => {
+    try {
+      const { uid, username } = req.body || {};
+      if (!uid || !username) {
+        return res.status(400).json({ ok: false, error: 'uid and username required' });
+      }
+      const local = String(username).trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+      if (local.length < 3) {
+        return res.status(400).json({ ok: false, error: 'Invalid username' });
+      }
+
+      const token = process.env.CLOUDFLARE_API_TOKEN;
+      const zone = process.env.CLOUDFLARE_ZONE_ID;
+      if (!token || !zone) {
+        return res.status(500).json({ ok: false, error: 'Cloudflare credentials not configured' });
+      }
+
+      const email = `${local}@socializor.xyz`;
+      const cfRes = await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/email/routing/rules`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: `auto-${local}`,
+          enabled: true,
+          matchers: [{ type: 'literal', field: 'to', value: email }],
+          actions: [{ type: 'worker', value: ['socializor-email-router'] }],
+        }),
+      });
+      const data = await cfRes.json();
+      if (!cfRes.ok || !data.success) {
+        const msg = data.errors?.[0]?.message || `Cloudflare HTTP ${cfRes.status}`;
+        return res.status(502).json({ ok: false, error: msg });
+      }
+      return res.json({ ok: true, email, ruleId: data.result?.id });
+    } catch (err) {
+      console.error('provision error', err);
+      return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Provision failed' });
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
