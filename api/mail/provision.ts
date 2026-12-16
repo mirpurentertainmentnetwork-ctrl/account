@@ -22,6 +22,20 @@ export default async function handler(req: any, res: any) {
     }
 
     const email = `${local}@socializor.xyz`;
+
+    // Check if rule already exists
+    const listRes = await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/email/routing/rules`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const listData = await listRes.json();
+    const existing = (listData.result || []).find((r: any) =>
+      r.matchers?.some((m: any) => m.value === email)
+    );
+    if (existing) {
+      return res.json({ ok: true, email, ruleId: existing.id, alreadyExisted: true });
+    }
+
+    // Create new rule
     const cfRes = await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/email/routing/rules`, {
       method: 'POST',
       headers: {
