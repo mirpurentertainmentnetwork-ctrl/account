@@ -19,17 +19,11 @@ export function resolveLoginEmail(input: string): {
   firebaseEmail: string;
   usedDomainMapping: boolean;
 } {
+  // Domain emails are now first-class Firebase users. No Gmail mapping.
   const normalized = input.trim().toLowerCase();
-  if (normalized.endsWith(`@${SOCIALIZOR_DOMAIN}`)) {
-    const localPart = normalized.slice(0, normalized.indexOf('@'));
-    return {
-      firebaseEmail: `${localPart}@gmail.com`,
-      usedDomainMapping: true,
-    };
-  }
   return {
     firebaseEmail: normalized,
-    usedDomainMapping: false,
+    usedDomainMapping: normalized.endsWith(`@${SOCIALIZOR_DOMAIN}`),
   };
 }
 
