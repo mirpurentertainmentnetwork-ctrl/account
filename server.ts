@@ -506,11 +506,15 @@ async function startServer() {
       const token = process.env.CLOUDFLARE_API_TOKEN;
       const zone = process.env.CLOUDFLARE_ZONE_ID;
       if (!token || !zone) {
-        return res.status(500).json({ ok: false, error: 'Cloudflare credentials not configured' });
+        console.error('provision: missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ZONE_ID');
+        return res.status(500).json({ ok: false, error: 'Cloudflare credentials not configured on server' });
       }
 
       const email = `${local}@socializor.xyz`;
-      const cfRes = await fetch(`https://api.cloudflare.com/client/v4/zones/${zone}/email/routing/rules`, {
+      const url = `https://api.cloudflare.com/client/v4/zones/${zone}/email/routing/rules`;
+      console.log('provision: calling Cloudflare', { email, zone: zone.slice(0, 8) + '...' });
+
+      const cfRes = await fetch(url, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -523,14 +527,20 @@ async function startServer() {
           actions: [{ type: 'worker', value: ['socializor-email-router'] }],
         }),
       });
-      const data = await cfRes.json();
+
+      const rawText = await cfRes.text();
+      let data: any = {};
+      try { data = JSON.parse(rawText); } catch { data = { raw: rawText.slice(0, 300) }; }
+
+      console.log('provision: Cloudflare response', { status: cfRes.status, success: data.success, errors: data.errors });
+
       if (!cfRes.ok || !data.success) {
-        const msg = data.errors?.[0]?.message || `Cloudflare HTTP ${cfRes.status}`;
-        return res.status(502).json({ ok: false, error: msg });
+        const msg = data.errors?.[0]?.message || data.raw || `Cloudflare HTTP ${cfRes.status}`;
+        return res.status(502).json({ ok: false, error: msg, cfStatus: cfRes.status, cfErrors: data.errors });
       }
       return res.json({ ok: true, email, ruleId: data.result?.id });
     } catch (err) {
-      console.error('provision error', err);
+      console.error('provision exception', err);
       return res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Provision failed' });
     }
   });
