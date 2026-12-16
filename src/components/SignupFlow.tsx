@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, firebaseConfigError } from '../lib/firebase';
-import { generateDomainEmail } from '../lib/domain';
+import { SOCIALIZOR_DOMAIN } from '../lib/domain';
 import type { UserProfile } from '../types/account';
 
 interface SignupFlowProps {
@@ -10,23 +10,36 @@ interface SignupFlowProps {
   onSignupComplete?: () => void;
 }
 
+function sanitizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[._-]+|[._-]+$/g, '')
+    .slice(0, 32);
+}
+
 export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignupComplete }) => {
   const [name, setName] = useState('');
-  const [gmail, setGmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const domainEmail = username ? `${sanitizeUsername(username)}@${SOCIALIZOR_DOMAIN}` : '';
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
-    if (!name.trim() || !gmail.trim() || !password) {
+    const cleanUser = sanitizeUsername(username);
+    if (!name.trim() || !cleanUser || !password) {
       setError('Please fill all fields');
       return;
     }
-    if (!gmail.toLowerCase().endsWith('@gmail.com')) {
-      setError('Please use a Gmail address');
+    if (cleanUser.length < 3) {
+      setError('Username must be at least 3 characters');
       return;
     }
     if (password.length < 6) {
@@ -38,34 +51,44 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
       return;
     }
 
+    const email = `${cleanUser}@${SOCIALIZOR_DOMAIN}`;
     setLoading(true);
     try {
-      const domainEmail = generateDomainEmail(gmail);
-      const cred = await createUserWithEmailAndPassword(auth, gmail, password);
+      // Create Firebase user with the domain email itself
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(cred.user, { displayName: name.trim() });
 
       const profile: UserProfile = {
         uid: cred.user.uid,
         displayName: name.trim(),
-        original_gmail: gmail.trim().toLowerCase(),
-        domain_email: domainEmail,
+        original_gmail: '', // no longer required
+        domain_email: email,
         emailForwardingEnabled: true,
         createdAt: serverTimestamp() as any,
         updatedAt: serverTimestamp() as any,
       };
-
       await setDoc(doc(db, 'users', cred.user.uid), profile);
 
-      // Save to localStorage for account picker
+      // Ask backend to create Cloudflare routing rule + mailbox
+      try {
+        await fetch('/api/mail/provision', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ uid: cred.user.uid, username: cleanUser, displayName: name.trim() }),
+        });
+      } catch {
+        // Non-blocking; routing can be retried
+      }
+
       const saved = JSON.parse(localStorage.getItem('socializor_saved_accounts_v1') || '[]');
-      saved.unshift({ email: domainEmail, displayName: name.trim(), lastUsed: Date.now() });
+      saved.unshift({ email, displayName: name.trim(), lastUsed: Date.now() });
       localStorage.setItem('socializor_saved_accounts_v1', JSON.stringify(saved.slice(0, 8)));
 
       onSignupComplete?.();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Signup failed';
       if (msg.includes('auth/email-already-in-use')) {
-        setError('This Gmail is already registered');
+        setError('This username is already taken');
       } else {
         setError(msg);
       }
@@ -79,7 +102,7 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
         <h1 className="text-2xl font-semibold text-center mb-2">Create account</h1>
         <p className="text-sm text-slate-500 text-center mb-6">
-          You'll get a Socializor email like name@socializor.xyz
+          Choose a username. You'll get {domainEmail || 'username@socializor.xyz'}
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -95,15 +118,20 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Gmail</label>
-            <input
-              type="email"
-              value={gmail}
-              onChange={(e) => setGmail(e.target.value)}
-              placeholder="you@gmail.com"
-              className="w-full h-12 px-4 rounded-lg border border-slate-300"
-              required
-            />
+            <label className="block text-sm font-medium text-slate-700 mb-1">Username</label>
+            <div className="flex">
+              <input
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="username"
+                className="flex-1 h-12 px-4 rounded-l-lg border border-slate-300"
+                required
+              />
+              <span className="h-12 px-3 flex items-center bg-slate-100 border border-l-0 border-slate-300 rounded-r-lg text-sm text-slate-600">
+                @{SOCIALIZOR_DOMAIN}
+              </span>
+            </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">Password</label>
