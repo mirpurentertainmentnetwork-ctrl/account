@@ -92,10 +92,15 @@ export const SignupFlow: React.FC<SignupFlowProps> = ({ onSwitchToLogin, onSignu
       }
 
       // Save / update profile
+      const parts = name.trim().split(/\s+/);
+      const firstName = parts[0] || 'User';
+      const lastName = parts.slice(1).join(' ') || firstName;
       const profile: UserProfile = {
         uid: uid!,
+        firstName,
+        lastName,
         displayName: name.trim(),
-        original_gmail: '',
+        original_gmail: email, // domain email satisfies the rule
         domain_email: email,
         emailForwardingEnabled: true,
         createdAt: serverTimestamp() as any,
