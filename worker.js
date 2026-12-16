@@ -1,54 +1,38 @@
-/**
- * Cloudflare Email Routing Worker for socializor.xyz
- *
- * Dynamic: receives ANY *@socializor.xyz and POSTs it to the mail app inbound API.
- * No hardcoded emails. No Gmail forwarding.
- *
- * Required secrets:
- *   MAIL_INBOUND_URL    - e.g. https://mail.socializor.xyz/api/mail/inbound
- *   INBOUND_MAIL_SECRET - shared secret matching the mail app
- */
-
 export default {
   async email(message, env) {
-    const rawTo = (message.to || '').trim();
-    const angleMatch = rawTo.match(/<([^>]+)>/);
-    const recipient = (angleMatch ? angleMatch[1] : rawTo).toLowerCase().trim();
+    const to = (message.to || '').toLowerCase();
+    const recipient = to.includes('<') ? to.match(/<([^>]+)>/)?.[1] || to : to;
 
     if (!recipient.endsWith('@socializor.xyz')) {
-      message.setReject('Invalid destination domain.');
+      message.setReject('Invalid domain');
       return;
     }
 
-    if (!env.MAIL_INBOUND_URL || !env.INBOUND_MAIL_SECRET) {
-      message.setReject('Mail inbound not configured.');
+    const url = env.MAIL_INBOUND_URL;
+    const secret = env.INBOUND_MAIL_SECRET;
+    if (!url || !secret) {
+      message.setReject('Not configured');
       return;
     }
 
-    // Read the raw email
-    const raw = await new Response(message.raw).text();
-
+    const body = await new Response(message.raw).text();
     try {
-      const res = await fetch(env.MAIL_INBOUND_URL, {
+      const res = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-socializor-secret': env.INBOUND_MAIL_SECRET,
-        },
+        headers: { 'Content-Type': 'application/json', 'x-socializor-secret': secret },
         body: JSON.stringify({
           from: message.from,
           to: [recipient],
           subject: message.headers.get('subject') || '(no subject)',
-          text: raw.slice(0, 100000),
+          text: body.slice(0, 50000),
         }),
       });
-
+      const text = await res.text();
       if (!res.ok) {
-        message.setReject(`Inbound rejected (${res.status})`);
-        return;
+        message.setReject(`Inbound ${res.status}: ${text.slice(0, 200)}`);
       }
     } catch (err) {
-      message.setReject(`Inbound failed: ${err.message}`);
+      message.setReject(`Fetch failed: ${err.message}`);
     }
   },
 };
