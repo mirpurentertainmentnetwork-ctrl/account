@@ -647,6 +647,7 @@ export const ManageAccount: React.FC<ManageAccountProps> = ({
           {/* HOME */}
           {section === 'home' && (
             <div className="space-y-8">
+              <ServicesStatus connectedIds={['account']} />
               <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center gap-6">
                 {realPhoto && isSafeHttpUrl(realPhoto) ? (
                   <img
